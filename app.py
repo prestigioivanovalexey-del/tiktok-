@@ -34,19 +34,26 @@ async def render(req: Request):
     ]).decode().strip())
     srt_path = f"/tmp/{uid}/subs.srt"
     make_srt(data.get("voiceover", ""), dur, srt_path)
-    videos = data["videos"]
-    part_dur = dur / len(videos)
+    imgs = data.get("images") or data.get("videos")
+    part_dur = dur / len(imgs)
     clips = []
-    for i, url in enumerate(videos):
-        raw_p = f"/tmp/{uid}/raw_{i}.mp4"
+    effects = [
+        "zoompan=z='min(zoom+0.0015,1.25)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        "zoompan=z='if(lte(zoom,1.0),1.25,max(1.001,zoom-0.0015))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+        "zoompan=z='1.15':x='if(lte(on,1),0,min(iw-iw/zoom,x+1.5))':y='ih/2-(ih/zoom/2)'",
+        "zoompan=z='1.15':x='if(lte(on,1),iw-iw/zoom,max(0,x-1.5))':y='ih/2-(ih/zoom/2)'"
+    ]
+    for i, url in enumerate(imgs):
+        img_p = f"/tmp/{uid}/img_{i}.png"
         clip_p = f"/tmp/{uid}/clip_{i}.mp4"
-        with open(raw_p, "wb") as f:
+        with open(img_p, "wb") as f:
             f.write(requests.get(url).content)
-        vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30"
+        frames = int(part_dur * 30)
+        eff = effects[i % len(effects)]
+        vf = f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,{eff}:d={frames}:s=1080x1920:fps=30"
         subprocess.run([
-            "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_p,
-            "-t", str(part_dur), "-vf", vf, "-an",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", clip_p
+            "ffmpeg", "-y", "-loop", "1", "-i", img_p,
+            "-vf", vf, "-t", str(part_dur), "-c:v", "libx264", "-pix_fmt", "yuv420p", clip_p
         ], check=True)
         clips.append(clip_p)
     list_p = f"/tmp/{uid}/list.txt"
